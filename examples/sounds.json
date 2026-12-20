@@ -5,6 +5,7 @@
   "cooldownMs": 1000,
   "stopPrevious": true,
   "soundsDir": "~/.pi/sounds",
+  "preset": "default",
   "leadInMs": "auto",
   "bluetoothLeadInMs": 400,
   "events": {

@@ -15,7 +15,8 @@ Works on Linux, macOS, and anywhere Pi runs. Uses whatever audio player is alrea
 - **Per-event rules** — sound name or path, volume, player, and an on/off switch for every event, with a cooldown against repeats.
 - **Bluetooth lead-in** — prepends digital silence so a sleeping A2DP sink does not clip the first hit; generated once and cached.
 - **Bell fallback** — a missing player or sound file degrades to the terminal bell and never blocks a run.
-- **Config layering** — env var, project, then global file; `/sounds on|off` and `--no-sounds` override per session.
+- **Config layering** — env var, project, then global file; `/sounds on|off`, `/sounds preset <name>` and `--no-sounds` override per session.
+- **Sound presets** — bundled sound packs live in subdirectories of `sounds/`; switch between them with `/sounds preset <name>`.
 
 ## Events
 
@@ -73,31 +74,42 @@ pi --no-sounds     # start with sounds disabled
 Inside Pi:
 
 ```text
-/sounds            # print current state: on/off, player, lead-in, config file in use
-/sounds on         # enable sounds for this session
-/sounds off        # disable sounds for this session
+/sounds                  # print current state: on/off, preset, player, lead-in, config file in use
+/sounds on               # enable sounds for this session
+/sounds off              # disable sounds for this session
+/sounds preset           # open a menu to pick a sound preset
+/sounds preset newyear   # switch directly to a sound preset for this session
 ```
 
-`/sounds on` and `/sounds off` store their state in the session, so it survives `/resume` and `/reload`.
+`/sounds on`, `/sounds off`, and `/sounds preset <name>` store their state in the session, so they survive `/resume` and `/reload`.
 
 ## Sound files
 
-Sounds are looked up by name in `soundsDir` (default `~/.pi/sounds`). Any file whose stem matches the rule's `sound` value and whose extension is one of `ogg`, `oga`, `wav`, `mp3`, `flac`, `m4a`, `opus`, `aac` is used. If a name is not found there, the bundled defaults in the extension's `sounds/` directory are used, so four built-in sounds work out of the box:
+Bundled sounds are grouped into **presets** — subdirectories of the extension's `sounds/` folder:
 
 ```text
-~/.pi/sounds/           # optional overrides
-├── done.mp3
-├── error.mp3
-├── question.mp3
-└── aborted.mp3
-
-<soundsDir fallback>
-└── sounds/             # shipped with pi-sounds
+sounds/
+├── default/             # active by default
+│   ├── done.mp3
+│   ├── error.mp3
+│   ├── question.mp3
+│   └── aborted.mp3
+└── newyear/             # /sounds preset newyear
     ├── done.mp3
     ├── error.mp3
     ├── question.mp3
     └── aborted.mp3
 ```
+
+Add a new preset by creating another subdirectory in `sounds/` with files named after the events (any of `ogg`, `oga`, `wav`, `mp3`, `flac`, `m4a`, `opus`, `aac`). Preset names come from the directory names and are case-insensitive. Set the startup preset with `"preset"` in the config file, or override it for the session with `/sounds preset <name>`.
+
+Named sounds are resolved in this order:
+
+1. The active preset directory in `sounds/` (for the `default` preset, `soundsDir` comes first).
+2. `soundsDir` (default `~/.pi/sounds`) — optional personal overrides.
+3. `sounds/default/` as a final fallback.
+
+Any file whose stem matches the rule's `sound` value and whose extension is one of `ogg`, `oga`, `wav`, `mp3`, `flac`, `m4a`, `opus`, `aac` is used.
 
 A `sound` value containing `/` (or an absolute path) is loaded directly, so rules can point at any file:
 
@@ -125,6 +137,7 @@ Missing or malformed files are ignored with a one-line warning; built-in default
   "cooldownMs": 1000,
   "stopPrevious": false,
   "soundsDir": "~/.pi/sounds",
+  "preset": "default",
   "leadInMs": "auto",
   "bluetoothLeadInMs": 400,
   "events": {
@@ -155,7 +168,8 @@ Missing or malformed files are ignored with a one-line warning; built-in default
 | `volume` | `0.8` | Default volume, `0`–`1`. Per-event rules can override it. |
 | `cooldownMs` | `1000` | Minimum gap between two sounds of the same event. |
 | `stopPrevious` | `false` | Stop still-playing sounds before starting a new one. |
-| `soundsDir` | `"~/.pi/sounds"` | Directory searched first for named sound files; bundled defaults are used as fallback. |
+| `soundsDir` | `"~/.pi/sounds"` | Directory searched for personal sound overrides. |
+| `preset` | `"default"` | Startup sound preset — a subdirectory of bundled `sounds/`. |
 | `leadInMs` | `"auto"` | Silence prepended before playback, or `"auto"`. |
 | `bluetoothLeadInMs` | `400` | Lead-in used by `"auto"` when the default sink is Bluetooth. |
 

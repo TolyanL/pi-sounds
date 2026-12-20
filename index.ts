@@ -60,6 +60,7 @@ interface SoundsConfig {
   cooldownMs: number;
   stopPrevious: boolean;
   soundsDir: string;
+  preset: string;
   /**
    * Silence prepended before playback. A sink that went to sleep (Bluetooth A2DP in
    * particular) needs 150-400 ms to wake up and drops whatever is played during that
@@ -114,6 +115,7 @@ const DEFAULT_CONFIG: SoundsConfig = {
   cooldownMs: 1000,
   stopPrevious: false,
   soundsDir: "~/.pi/sounds",
+  preset: "default",
   leadInMs: "auto",
   bluetoothLeadInMs: 400,
   events: {
@@ -204,6 +206,7 @@ function mergeConfig(raw: unknown): SoundsConfig {
     cooldownMs: asNumber(source.cooldownMs, DEFAULT_CONFIG.cooldownMs),
     stopPrevious: asBool(source.stopPrevious, DEFAULT_CONFIG.stopPrevious),
     soundsDir: asString(source.soundsDir, DEFAULT_CONFIG.soundsDir),
+    preset: asString(source.preset, DEFAULT_CONFIG.preset),
     leadInMs:
       source.leadInMs === "auto"
         ? "auto"
@@ -257,6 +260,7 @@ export default function piSounds(pi: ExtensionAPI): void {
   let config = mergeConfig(undefined);
   let configPath: string | undefined;
   let muted = false;
+  let activePreset = DEFAULT_CONFIG.preset;
   let ready = false;
   let outcome: Outcome | undefined;
   let waiting = false;
@@ -347,18 +351,57 @@ export default function piSounds(pi: ExtensionAPI): void {
     return null;
   }
 
+  function listPresets(): string[] {
+    try {
+      return readdirSync(BUNDLED_SOUNDS_DIR, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name.toLowerCase())
+        .sort((a, b) => (a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b)));
+    } catch {
+      return [];
+    }
+  }
+
+  function presetDir(name: string): string {
+    const wanted = name.toLowerCase();
+    try {
+      for (const entry of readdirSync(BUNDLED_SOUNDS_DIR, { withFileTypes: true })) {
+        if (entry.isDirectory() && entry.name.toLowerCase() === wanted) {
+          return join(BUNDLED_SOUNDS_DIR, entry.name);
+        }
+      }
+    } catch {
+      // missing sounds directory
+    }
+    return join(BUNDLED_SOUNDS_DIR, wanted);
+  }
+
   function findSoundFile(name: string): string | null {
     const expanded = expandHome(name);
     if (isAbsolute(expanded) || expanded.includes("/")) {
       return existsSync(expanded) ? expanded : null;
     }
     const wanted = name.toLowerCase();
-    const directory = expandHome(config.soundsDir);
-    return findSoundInDir(directory, wanted) ?? findSoundInDir(BUNDLED_SOUNDS_DIR, wanted);
+    const custom = expandHome(config.soundsDir);
+    const preset = activePreset.toLowerCase();
+    const bundled = presetDir(preset);
+    const fallback = presetDir(DEFAULT_CONFIG.preset);
+    if (preset === DEFAULT_CONFIG.preset) {
+      return (
+        findSoundInDir(custom, wanted) ??
+        findSoundInDir(bundled, wanted) ??
+        findSoundInDir(fallback, wanted)
+      );
+    }
+    return (
+      findSoundInDir(bundled, wanted) ??
+      findSoundInDir(custom, wanted) ??
+      findSoundInDir(fallback, wanted)
+    );
   }
 
   function soundFor(event: SoundEvent, rule: EventRule): string | null {
-    const key = `${event}\u0000${rule.sound}`;
+    const key = `${activePreset}\u0000${event}\u0000${rule.sound}`;
     const cached = soundCache.get(key);
     if (cached !== undefined) return cached;
     const resolved = rule.sound === "bell" ? null : findSoundFile(rule.sound);
@@ -466,7 +509,7 @@ export default function piSounds(pi: ExtensionAPI): void {
         notifyOnce(
           ctx,
           `missing:${rule.sound}`,
-          `pi-sounds: no sound file "${rule.sound}" in ${config.soundsDir} — using the terminal bell`,
+          `pi-sounds: no sound file "${rule.sound}" in preset ${activePreset} or ${config.soundsDir} — using the terminal bell`,
         );
       }
       bell();
@@ -580,14 +623,18 @@ export default function piSounds(pi: ExtensionAPI): void {
     stopChildren();
     lastFired.clear();
     let enabled = config.enabled;
+    let preset = config.preset;
     for (const entry of ctx.sessionManager.getBranch()) {
       if (entry.type === "custom" && entry.customType === STATE_ENTRY) {
-        const data = entry.data as { enabled?: unknown } | undefined;
+        const data = entry.data as { enabled?: unknown; preset?: unknown } | undefined;
         if (typeof data?.enabled === "boolean") enabled = data.enabled;
+        if (typeof data?.preset === "string") preset = data.preset;
       }
     }
     if (pi.getFlag("no-sounds")) enabled = false;
     muted = !enabled;
+    const normalizedPreset = preset.toLowerCase();
+    activePreset = listPresets().includes(normalizedPreset) ? normalizedPreset : DEFAULT_CONFIG.preset;
 
     subscribeToChannels();
     ready = true;
@@ -656,23 +703,69 @@ export default function piSounds(pi: ExtensionAPI): void {
     default: false,
   });
 
+  function saveState(): void {
+    pi.appendEntry(STATE_ENTRY, { enabled: !muted, preset: activePreset });
+  }
+
+  function applyPreset(name: string, ctx: ExtensionContext): void {
+    activePreset = name;
+    soundCache.clear();
+    warned.clear();
+    saveState();
+    ctx.ui.notify(`Sound preset: ${activePreset}`, "info");
+  }
+
   pi.registerCommand("sounds", {
-    description: "Notification sounds: /sounds on | /sounds off",
-    getArgumentCompletions: (prefix: string) =>
-      ["on", "off"]
-        .filter((value) => value.startsWith(prefix))
-        .map((value) => ({ value, label: value })),
+    description: "Notification sounds: /sounds on | off | preset <name>",
+    getArgumentCompletions: (prefix: string) => {
+      const trimmed = prefix.trimStart().toLowerCase();
+      const match = /^preset\s+(.*)$/.exec(trimmed);
+      if (match) {
+        return listPresets()
+          .filter((value) => value.startsWith(match[1]))
+          .map((value) => ({ value: `preset ${value}`, label: value }));
+      }
+      return ["on", "off", "preset"]
+        .filter((value) => value.startsWith(trimmed))
+        .map((value) => ({ value, label: value }));
+    },
     handler: async (args, ctx) => {
       const arg = args.trim().toLowerCase();
       if (arg === "on" || arg === "off") {
         muted = arg === "off";
-        pi.appendEntry(STATE_ENTRY, { enabled: arg === "on" });
+        saveState();
         ctx.ui.notify(arg === "on" ? "Sounds on" : "Sounds off", "info");
+        return;
+      }
+      if (arg === "preset" || arg.startsWith("preset ")) {
+        const presets = listPresets();
+        const name = arg.slice("preset".length).trim();
+        if (name.length === 0) {
+          if (presets.length === 0) {
+            ctx.ui.notify("No sound presets found in sounds/", "warning");
+            return;
+          }
+          const selected = await ctx.ui.select(
+            `Sound preset (current: ${activePreset})`,
+            presets,
+          );
+          if (!selected) return;
+          applyPreset(selected.toLowerCase(), ctx);
+          return;
+        }
+        if (!presets.includes(name)) {
+          ctx.ui.notify(
+            `Unknown sound preset "${name}" · available: ${presets.join(", ") || "none"}`,
+            "warning",
+          );
+          return;
+        }
+        applyPreset(name, ctx);
         return;
       }
       const where = configPath ?? "built-in defaults";
       ctx.ui.notify(
-        `Sounds ${muted ? "off" : "on"} · player ${playerLabel()} · ${leadInLabel()} · ${where} · /sounds on | /sounds off`,
+        `Sounds ${muted ? "off" : "on"} · preset ${activePreset} · player ${playerLabel()} · ${leadInLabel()} · ${where} · /sounds on | off | preset <name>`,
         "info",
       );
     },
