@@ -29,7 +29,8 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   CONFIG_DIR_NAME,
   type ExtensionAPI,
@@ -86,6 +87,7 @@ interface ResolvedPlayer {
 const EVENT_NAMES: SoundEvent[] = ["done", "error", "question", "aborted"];
 const AUDIO_EXTENSIONS = ["ogg", "oga", "wav", "mp3", "flac", "m4a", "opus", "aac"];
 const STATE_ENTRY = "pi-sounds";
+const BUNDLED_SOUNDS_DIR = join(dirname(fileURLToPath(import.meta.url)), "sounds");
 
 /** Players tried by `"player": "auto"`, in order. */
 const AUTO_PLAYERS = ["pw-play", "paplay", "ffplay", "mpv", "aplay", "afplay"];
@@ -328,13 +330,7 @@ export default function piSounds(pi: ExtensionAPI): void {
 
   // -- sound files ---------------------------------------------------------
 
-  function findSoundFile(name: string): string | null {
-    const expanded = expandHome(name);
-    if (isAbsolute(expanded) || expanded.includes("/")) {
-      return existsSync(expanded) ? expanded : null;
-    }
-    const directory = expandHome(config.soundsDir);
-    const wanted = name.toLowerCase();
+  function findSoundInDir(directory: string, wanted: string): string | null {
     try {
       for (const entry of readdirSync(directory)) {
         const dot = entry.lastIndexOf(".");
@@ -346,9 +342,19 @@ export default function piSounds(pi: ExtensionAPI): void {
         }
       }
     } catch {
-      // missing soundsDir falls through to the bell
+      // missing directory
     }
     return null;
+  }
+
+  function findSoundFile(name: string): string | null {
+    const expanded = expandHome(name);
+    if (isAbsolute(expanded) || expanded.includes("/")) {
+      return existsSync(expanded) ? expanded : null;
+    }
+    const wanted = name.toLowerCase();
+    const directory = expandHome(config.soundsDir);
+    return findSoundInDir(directory, wanted) ?? findSoundInDir(BUNDLED_SOUNDS_DIR, wanted);
   }
 
   function soundFor(event: SoundEvent, rule: EventRule): string | null {

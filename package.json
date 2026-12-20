@@ -1,6 +1,6 @@
 {
   "name": "pi-sounds",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "Notification sounds for Pi: done, error, question, and aborted events",
   "keywords": [
     "pi-package",
@@ -22,6 +22,7 @@
   },
   "files": [
     "index.ts",
+    "sounds/",
     "examples/",
     "README.md",
     "LICENSE"

@@ -82,14 +82,21 @@ Inside Pi:
 
 ## Sound files
 
-Sounds are looked up by name in `soundsDir` (default `~/.pi/sounds`). Any file whose stem matches the rule's `sound` value and whose extension is one of `ogg`, `oga`, `wav`, `mp3`, `flac`, `m4a`, `opus`, `aac` is used:
+Sounds are looked up by name in `soundsDir` (default `~/.pi/sounds`). Any file whose stem matches the rule's `sound` value and whose extension is one of `ogg`, `oga`, `wav`, `mp3`, `flac`, `m4a`, `opus`, `aac` is used. If a name is not found there, the bundled defaults in the extension's `sounds/` directory are used, so four built-in sounds work out of the box:
 
 ```text
-~/.pi/sounds/
+~/.pi/sounds/           # optional overrides
 ├── done.mp3
 ├── error.mp3
 ├── question.mp3
 └── aborted.mp3
+
+<soundsDir fallback>
+└── sounds/             # shipped with pi-sounds
+    ├── done.mp3
+    ├── error.mp3
+    ├── question.mp3
+    └── aborted.mp3
 ```
 
 A `sound` value containing `/` (or an absolute path) is loaded directly, so rules can point at any file:
@@ -148,7 +155,7 @@ Missing or malformed files are ignored with a one-line warning; built-in default
 | `volume` | `0.8` | Default volume, `0`–`1`. Per-event rules can override it. |
 | `cooldownMs` | `1000` | Minimum gap between two sounds of the same event. |
 | `stopPrevious` | `false` | Stop still-playing sounds before starting a new one. |
-| `soundsDir` | `"~/.pi/sounds"` | Directory searched for named sound files. |
+| `soundsDir` | `"~/.pi/sounds"` | Directory searched first for named sound files; bundled defaults are used as fallback. |
 | `leadInMs` | `"auto"` | Silence prepended before playback, or `"auto"`. |
 | `bluetoothLeadInMs` | `400` | Lead-in used by `"auto"` when the default sink is Bluetooth. |
 
