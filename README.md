@@ -81,7 +81,7 @@ Inside Pi:
 /sounds preset newyear   # switch directly to a sound preset for this session
 ```
 
-`/sounds on`, `/sounds off`, and `/sounds preset <name>` store their state in the session, so they survive `/resume` and `/reload`.
+`/sounds on` and `/sounds off` store their state in the session, so they survive `/resume` and `/reload`. The selected preset is saved globally in `~/.pi/agent/sounds-state.json`, so it also survives starting a new Pi session.
 
 ## Sound files
 
@@ -169,7 +169,7 @@ Missing or malformed files are ignored with a one-line warning; built-in default
 | `cooldownMs` | `1000` | Minimum gap between two sounds of the same event. |
 | `stopPrevious` | `false` | Stop still-playing sounds before starting a new one. |
 | `soundsDir` | `"~/.pi/sounds"` | Directory searched for personal sound overrides. |
-| `preset` | `"default"` | Startup sound preset — a subdirectory of bundled `sounds/`. |
+| `preset` | `"default"` | Startup sound preset — a subdirectory of bundled `sounds/`. Overridden by the persisted `/sounds preset` choice. |
 | `leadInMs` | `"auto"` | Silence prepended before playback, or `"auto"`. |
 | `bluetoothLeadInMs` | `400` | Lead-in used by `"auto"` when the default sink is Bluetooth. |
 

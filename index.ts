@@ -27,7 +27,7 @@
  */
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,6 +88,7 @@ interface ResolvedPlayer {
 const EVENT_NAMES: SoundEvent[] = ["done", "error", "question", "aborted"];
 const AUDIO_EXTENSIONS = ["ogg", "oga", "wav", "mp3", "flac", "m4a", "opus", "aac"];
 const STATE_ENTRY = "pi-sounds";
+const STATE_FILE = join(homedir(), CONFIG_DIR_NAME, "agent", "sounds-state.json");
 const BUNDLED_SOUNDS_DIR = join(dirname(fileURLToPath(import.meta.url)), "sounds");
 
 /** Players tried by `"player": "auto"`, in order. */
@@ -250,6 +251,28 @@ function loadConfig(ctx?: ExtensionContext): { config: SoundsConfig; path?: stri
     }
   }
   return { config: mergeConfig(undefined) };
+}
+
+function loadPersistedPreset(): string | undefined {
+  try {
+    if (!existsSync(STATE_FILE)) return undefined;
+    const data = JSON.parse(readFileSync(STATE_FILE, "utf8")) as { preset?: unknown };
+    return typeof data.preset === "string" && data.preset.length > 0 ? data.preset : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function savePersistedPreset(preset: string): void {
+  try {
+    mkdirSync(dirname(STATE_FILE), { recursive: true });
+    const temporary = `${STATE_FILE}.part-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+    writeFileSync(temporary, `${JSON.stringify({ preset }, null, 2)}\n`, "utf8");
+    renameSync(temporary, STATE_FILE);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`pi-sounds: cannot save ${STATE_FILE}: ${message}\n`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -623,7 +646,7 @@ export default function piSounds(pi: ExtensionAPI): void {
     stopChildren();
     lastFired.clear();
     let enabled = config.enabled;
-    let preset = config.preset;
+    let preset = loadPersistedPreset() ?? config.preset;
     for (const entry of ctx.sessionManager.getBranch()) {
       if (entry.type === "custom" && entry.customType === STATE_ENTRY) {
         const data = entry.data as { enabled?: unknown; preset?: unknown } | undefined;
@@ -711,6 +734,7 @@ export default function piSounds(pi: ExtensionAPI): void {
     activePreset = name;
     soundCache.clear();
     warned.clear();
+    savePersistedPreset(activePreset);
     saveState();
     ctx.ui.notify(`Sound preset: ${activePreset}`, "info");
   }
